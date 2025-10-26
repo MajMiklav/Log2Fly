@@ -1,0 +1,199 @@
+name: projekt-stack
+
+services:
+  # ===================== USER SERVICE (Node + Express) =====================
+  user-service:
+    build:
+      context: ./user-service
+    container_name: user-service
+    ports:
+      - "5000:5000"
+    env_file: ./user-service/.env
+    restart: unless-stopped
+    depends_on:
+      user-db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"require('http').get('http://localhost:5000/', r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  user-db:
+    image: postgres:15-alpine
+    container_name: user-db
+    environment:
+      POSTGRES_USER: log2fly
+      POSTGRES_PASSWORD: secret
+      POSTGRES_DB: log2fly
+    volumes:
+      - user-db-data:/var/lib/postgresql/data
+    ports:
+      - "5433:5432"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U log2fly -d log2fly || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # ===================== AIRPORT SERVICE (Python + FastAPI) =====================
+  airport-service:
+    build:
+      context: ./airport-service
+    container_name: airport-service
+    ports:
+      - "8000:8000"
+    env_file: ./airport-service/.env
+    environment:
+      USER_SERVICE_URL: http://user-service:5000
+    restart: unless-stopped
+    depends_on:
+      airport-db:
+        condition: service_healthy
+      user-service:
+        condition: service_healthy
+
+  airport-db:
+    image: postgres:15-alpine
+    container_name: airport-db
+    environment:
+      POSTGRES_USER: airport_user
+      POSTGRES_PASSWORD: secret
+      POSTGRES_DB: airport_db
+    volumes:
+      - airport-db-data:/var/lib/postgresql/data
+    ports:
+      - "5434:5432"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U airport_user -d airport_db || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # ===================== MONGO (skupen za licence + novice + lete) =====================
+  mongo:
+    image: mongo:6
+    container_name: mongo
+    restart: unless-stopped
+    volumes:
+      - mongo-data:/data/db
+    ports:
+      - "27017:27017"
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.runCommand({ ping: 1 }).ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ===================== LICENCE-PILOTOV (Express + Mongo) =====================
+  licence-pilotov:
+    build:
+      context: ./licence-pilotov
+    container_name: licence-pilotov
+    env_file: ./licence-pilotov/.env
+    environment:
+      MONGO_URI: mongodb://mongo:27017/dnevnik_pilotov
+      USER_SERVICE_URL: http://user-service:5000
+      PORT: 4007
+    ports:
+      - "4007:4007"
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+      user-service:
+        condition: service_healthy
+
+  # ===================== DOGODKI-NOVICE (Express + Mongo) =====================
+  dogodki-novice:
+    build:
+      context: ./dogodki-novice
+    container_name: dogodki-novice
+    env_file: ./dogodki-novice/.env
+    environment:
+      MONGO_URI: mongodb://mongo:27017/aeroklub
+      USER_SERVICE_URL: http://user-service:5000
+      PORT: 3000
+    ports:
+      - "3000:3000"
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+      user-service:
+        condition: service_healthy
+
+  # ===================== FLIGHTS SERVICE (Express + Mongo) =====================
+  flights-service:
+    build:
+      context: ./dnevnik-poletov
+    container_name: flights-service
+    environment:
+      MONGODB_URI: mongodb://mongo:27017/flightsdb
+      USER_SERVICE_URL: http://user-service:5000
+      PORT: 4001
+    ports:
+      - "4001:4001"
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+      user-service:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+    container_name: frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      user-service:
+        condition: service_healthy
+      airport-service:
+        condition: service_started
+      licence-pilotov:
+        condition: service_started
+      dogodki-novice:
+        condition: service_started
+      flights-service:
+        condition: service_started
+    restart: unless-stopped
+
+  stats-service:
+    build:
+      context: ./stats-service
+    container_name: stats-service
+    ports:
+      - "8082:8082"
+    volumes:
+      - stats-data:/app
+    restart: unless-stopped
+
+  graphql-gateway:
+      build:
+        context: ./graphql-gateway
+      container_name: graphql-gateway
+      environment:
+        USER_URL: http://user-service:5000
+        AIRPORT_URL: http://airport-service:8000
+        FLIGHTS_URL: http://flights-service:4001
+        PORT: 8090
+      ports:
+        - "8090:8090"
+      depends_on:
+        user-service:
+          condition: service_healthy
+        airport-service:
+          condition: service_started
+        flights-service:
+          condition: service_started
+      restart: unless-stopped
+
+volumes:
+  user-db-data:
+  airport-db-data:
+  mongo-data:
+  stats-data:

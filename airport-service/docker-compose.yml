@@ -1,0 +1,25 @@
+version: '3.8'
+
+services:
+  airport-service:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    depends_on:
+      - airport-db
+
+  airport-db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: airport_user
+      POSTGRES_PASSWORD: secret
+      POSTGRES_DB: airport_db
+    ports:
+      - "5434:5432"
+    volumes:
+      - airport-db-data:/var/lib/postgresql/data
+
+volumes:
+  airport-db-data:

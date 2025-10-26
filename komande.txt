@@ -1,0 +1,23 @@
+docker compose up -d --build
+docker exec -it user-service npm run migrate
+
+
+query {
+  me { id email name is_admin }
+  myFlights(status:"scheduled") { id date airplane airport status }
+}
+
+query {
+  airports {
+    id
+    name
+    location
+    planes {
+      id
+      model
+      capacity
+    }
+  }
+}
+
+{ "authorization": "Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOjEsImlhdCI6MTc1NTUyMTA2NywiZXhwIjoxNzU1NTI0NjY3fQ.QQ2IBT-IoLbE4S5be0DX_SxmKaxOzoFsz-5ItrthHTk" }

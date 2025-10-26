@@ -1,0 +1,1763 @@
+<!doctype html>
+<html lang="sl">
+
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Log2Fly – Domov</title>
+    <link rel="stylesheet" href="styles.css" />
+    <style>
+        .modal .modal-content {
+            margin: 60px auto;
+            max-width: 720px;
+            /* posamezni modali imajo svoje inline max-width, kar je OK */
+            box-shadow: 0 10px 30px rgba(0, 0, 0, .4);
+        }
+
+        .shell {
+            max-width: 1200px;
+            margin: 24px auto;
+            padding: 0 16px;
+        }
+
+        .topbar {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            justify-content: space-between;
+            margin-bottom: 18px
+        }
+
+        .brand {
+            font-weight: 700;
+            font-size: 20px
+        }
+
+        nav {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap
+        }
+
+        .tab {
+            padding: 8px 12px;
+            border-radius: 10px;
+            border: 1px solid #2c3550;
+            background: #0b1020;
+            color: #eaf0ff;
+            cursor: pointer
+        }
+
+        .tab.active {
+            background: #152042;
+            border-color: #3551ff
+        }
+
+        .userbox {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .logout {
+            background: #2f3a5f;
+        }
+
+        .card {
+            background: #0f1625;
+            border: 1px solid #2c3550;
+            border-radius: 16px;
+            padding: 16px;
+        }
+
+        .grid {
+            display: grid;
+            gap: 12px
+        }
+
+        @media(min-width:900px) {
+            .grid.cols-2 {
+                grid-template-columns: 1fr 1fr
+            }
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse
+        }
+
+        th,
+        td {
+            border-bottom: 1px solid #243055;
+            padding: 10px
+        }
+
+        .actions {
+            display: flex;
+            gap: 8px;
+            align-items: center;
+        }
+
+        .btn {
+            padding: 8px 12px;
+            border-radius: 10px;
+            border: 1px solid #2c3550;
+            background: #152042;
+            color: #eaf0f1;
+            cursor: pointer
+        }
+
+        .btn:hover {
+            filter: brightness(1.1);
+        }
+
+        .btn--danger {
+            background: #7a1f2a;
+            border-color: #9a2b39;
+        }
+
+        .btn--primary {
+            background: #2b4ae0;
+            border-color: #3551ff;
+        }
+
+        .form-row {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+            margin-top: 8px
+        }
+
+        .input {
+            background: #0b1020;
+            border: 1px solid #2c3550;
+            color: #eaf0f1;
+            border-radius: 10px;
+            padding: 8px 10px;
+            min-width: 200px
+        }
+
+        .hint {
+            color: #9fb2ff;
+            font-size: 0.9rem;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse
+        }
+
+        th,
+        td {
+            border-bottom: 1px solid #243055;
+            padding: 10px;
+            vertical-align: middle;
+        }
+
+        th {
+            text-align: left;
+            color: #b7c3ff;
+        }
+
+        td {
+            color: #eaf0f1;
+        }
+
+        .right {
+            text-align: right;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="shell">
+        <div class="topbar">
+            <div class="brand">Log2Fly – Demo UI</div>
+            <nav id="tabs">
+                <button class="tab active" data-view="welcome">Domov</button>
+                <button class="tab" data-view="profile">Moj profil</button>
+                <button class="tab" data-view="airports">Letališča</button>
+                <button class="tab" data-view="planes">Letala</button>
+                <button class="tab" data-view="flights">Dnevnik poletov</button>
+                <button class="tab" data-view="licenses">Licence pilotov</button>
+                <button class="tab" data-view="news">Dogodki & Novice</button>
+                <button class="tab" data-view="stats">Statistika</button>
+                <button class="tab" data-view="graphql">GraphQL</button>
+            </nav>
+            <div class="userbox">
+                <span id="userInfo" class="tab" style="cursor:default"></span>
+                <button id="btnLogout" class="tab logout">Odjava</button>
+            </div>
+        </div>
+
+        <div id="view" class="grid cols-2">
+            <!-- sem nalagamo poglede -->
+        </div>
+    </div>
+
+    <script src="app.js"></script>
+    <script>
+
+        // Auth guard – če ni/j e neveljaven token, nazaj na login
+        ensureLoggedInOrRedirect();
+
+        const EVENT_STATS_API = "https://dogodki-stat.vercel.app/api/eventStats";
+
+        // ABSOLUTNI URL z https://
+        const WEATHER_API = "https://vreme-vercel-8tse.vercel.app/api/weather";
+
+        const NEWS_STATS_API = "https://news-stats.onrender.com";
+
+        async function postEventStat(location) {
+            try {
+                await fetch(`${NEWS_STATS_URL}/stats`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ location: location || "Neznano" })
+                });
+            } catch (e) {
+                // statistika je "best effort" – napako tiho ignoriramo
+                console.warn("Event stats failed:", e.message);
+            }
+        }
+
+        // pošlji statistični dogodek (best-effort)
+        async function postNewsStat({ title, date, location }) {
+            try {
+                await fetch(`${NEWS_STATS_API}/ingest`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        action: "create",
+                        title: title || "",
+                        date: date || "",
+                        location: (location || "Neznano").trim() || "Neznano"
+                    })
+                });
+            } catch (e) {
+                console.warn("stats ingest failed:", e.message);
+            }
+        }
+
+        // naloži in izpiši povzetek v izbran element
+        async function loadNewsStatsInto(el) {
+            el.textContent = "Pridobivam…";
+            const r = await fetch(`${NEWS_STATS_API}/summary`, { headers: { Accept: "application/json" } });
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            const data = await r.json();
+
+            const list = Object.entries(data.newsByDay || {})
+                .sort(([a], [b]) => a.localeCompare(b))
+                .map(([day, count]) => `<li><code>${day}</code> — <b>${count}</b></li>`)
+                .join("");
+
+            el.innerHTML = `
+    <p>Skupaj objav: <b>${data.totalNews ?? 0}</b></p>
+    <p>Najpogostejši dan: <b>${data.topDay?.day || "-"}</b> (${data.topDay?.count || 0})</p>
+    <div style="margin-top:8px"><b>Objave po dnevih:</b></div>
+    <ul style="margin:6px 0 0 16px">${list || "<li>Ni podatkov</li>"}</ul>
+  `;
+        }
+
+
+        async function fetchWeather(city) {
+            const url = `${WEATHER_API}?q=${encodeURIComponent(city || "Ljubljana")}`;
+            const res = await fetch(url, { method: "GET" });
+            if (!res.ok) {
+                const txt = await res.text().catch(() => "");
+                throw new Error(`Weather API error (${res.status}): ${txt || res.statusText}`);
+            }
+            return res.json();
+        }
+
+
+        // Prikaži uporabnika v top-bar
+        (async () => {
+            try {
+                const me = await apiUser('/me', 'GET');
+                document.getElementById('userInfo').textContent = `${me.name || me.email} ${me.is_admin ? '(admin)' : ''}`;
+            } catch {
+                // če token ni veljaven
+                logoutToLogin();
+            }
+        })();
+
+        // Router (tabs)
+        const tabs = document.getElementById('tabs');
+        const view = document.getElementById('view');
+
+        tabs.addEventListener('click', async (e) => {
+            const btn = e.target.closest('.tab');
+            if (!btn) return;
+            [...tabs.querySelectorAll('.tab')].forEach(t => t.classList.remove('active'));
+            btn.classList.add('active');
+            loadView(btn.dataset.view);
+        });
+
+        document.getElementById('btnLogout').onclick = logoutToLogin;
+
+        // initial
+        loadView('welcome');
+
+        async function loadView(name) {
+            if (name === 'welcome') {
+                view.innerHTML = `
+      <div class="card">
+        <h2>Dobrodošel!</h2>
+        <p>Izberi storitev v vrstici zgoraj. Korakoma dodajamo realne klice.</p>
+      </div>
+
+      <div class="card" id="weatherBox">
+        <h3 style="margin-top:0">Vreme</h3>
+        <div class="form-row" style="margin-bottom:8px">
+          <input id="wxCity" class="input" placeholder="Mesto ali letališče (npr. Letališče Ljubljana)" />
+          <button id="btnWx" class="btn">Poglej</button>
+        </div>
+        <div id="wxOut" class="hint">Naloži vreme za Ljubljano…</div>
+      </div>
+
+      <div class="card">
+        <h3>Kratek pregled</h3>
+        <ul>
+          <li>User Service: <code>http://localhost:5000/docs</code></li>
+          <li>Airport Service: <code>http://localhost:8000/docs</code></li>
+          <li>Licence: <code>http://localhost:4007/docs</code></li>
+          <li>Novice: <code>http://localhost:3000/docs</code></li>
+          <li>Flights: <code>http://localhost:4001/docs</code></li>
+          <li>GraphQL: <code>http://localhost:8090/graphql</code></li>
+        </ul>
+      </div>`;
+
+                const out = document.getElementById('wxOut');
+
+                async function loadCity(c) {
+                    out.textContent = 'Pridobivam…';
+                    try {
+                        const w = await fetchWeather(c);
+                        const icon = w.icon ? ` <img alt="" src="https://openweathermap.org/img/wn/${w.icon}@2x.png" style="vertical-align:middle">` : '';
+                        out.innerHTML = `
+          <b>${w.city || c}${w.country ? ', ' + w.country : ''}</b>: 
+          ${w.desc || ''}${icon}<br>
+          Temp: ${Math.round(w.temp)}°C, Občutek: ${Math.round(w.feels_like)}°C, 
+          Vlaga: ${w.humidity}% , Veter: ${w.wind} m/s
+        `;
+                    } catch (e) {
+                        out.textContent = 'Napaka: ' + e.message;
+                    }
+                }
+
+                document.getElementById('btnWx').onclick = () => {
+                    const c = document.getElementById('wxCity').value.trim() || 'Ljubljana';
+                    loadCity(c);
+                };
+                loadCity('Ljubljana');
+                return;
+            }
+
+
+            if (name === 'profile') {
+                try {
+                    const me = await apiUser('/me', 'GET');
+                    view.innerHTML = `
+        <div class="card">
+          <h2>Moj profil</h2>
+          <table>
+            <tr><th>ID</th><td>${me.id}</td></tr>
+            <tr><th>Email</th><td>${me.email}</td></tr>
+            <tr><th>Ime</th><td>${me.name || '-'}</td></tr>
+            <tr><th>Admin</th><td>${me.is_admin ? 'DA' : 'NE'}</td></tr>
+          </table>
+        </div>
+        <div class="card">
+          <h3>Spremeni ime</h3>
+          <div class="form-row">
+            <input id="newName" class="input" placeholder="Novo ime" />
+            <button id="saveName" class="btn btn--primary">Shrani</button>
+          </div>
+          <div id="nameMsg" class="hint" style="margin-top:8px"></div>
+        </div>`;
+                    document.getElementById('saveName').onclick = async () => {
+                        const name = document.getElementById('newName').value.trim();
+                        const msg = document.getElementById('nameMsg');
+                        msg.textContent = 'Shranjujem...';
+                        try {
+                            await apiUser('/me', 'PUT', { name });
+                            msg.textContent = 'OK – osveži zavihek.';
+                        } catch (e) {
+                            msg.textContent = 'Napaka: ' + (e.message || 'posodobitev ni uspela');
+                        }
+                    };
+                } catch {
+                    logoutToLogin();
+                }
+                return;
+            }
+
+            if (name === 'airports') {
+                await renderAirports();
+                return;
+            }
+
+            if (name === 'planes') {
+                await renderPlanes();   // <-- to je ključno (ne placeholder)!
+                return;
+            }
+
+            if (name === 'licenses') {
+                await renderLicenses();
+                return;
+            }
+
+            if (name === 'news') {
+                renderNews();
+                return;
+            }
+
+            if (name === 'flights') {
+                await renderFlights();
+                return;
+            }
+
+            if (name === 'stats') { await renderStats(); return; }
+
+            if (name === 'graphql') {
+                await renderGraphQL();
+                return;
+            }
+
+            view.innerHTML = `<div class="card"><p>Neznan pogled.</p></div>`;
+        }
+
+        const API_AIRPORT = "http://localhost:8000";
+
+        async function apiAirport(path, method = 'GET', body) {
+            const headers = { 'Content-Type': 'application/json' };
+            const token = localStorage.getItem('token');
+            if (token) headers['Authorization'] = `Bearer ${token}`;
+
+            const res = await fetch(`${API_AIRPORT}${path}`, {
+                method,
+                headers,
+                body: body ? JSON.stringify(body) : undefined
+            });
+
+            // vrzi napako, da jo lahko ujamemo v UI
+            if (!res.ok) {
+                let msg = 'Request failed';
+                try {
+                    const data = await res.json();
+                    msg = data.detail || data.error || JSON.stringify(data);
+                } catch { }
+                throw new Error(msg);
+            }
+            // 204 -> brez vsebine
+            if (res.status === 204) return null;
+            return res.json();
+        }
+
+        async function renderAirports() {
+            view.innerHTML = `
+      <div class="card">
+        <h2 style="margin-top:0">Letališča</h2>
+        <div id="airportsWrap" class="grid"></div>
+      </div>
+      <div class="card">
+        <h3 style="margin-top:0">Dodaj novo letališče</h3>
+        <div class="form-row">
+          <input id="apName" class="input" placeholder="Ime (npr. Brnik)" />
+          <input id="apLoc" class="input" placeholder="Lokacija (npr. Ljubljana)" />
+          <button class="btn btn--primary" id="btnAddAirport">Dodaj</button>
+        </div>
+        <div id="apMsg" class="hint" style="margin-top:6px"></div>
+      </div>
+    `;
+
+            const box = document.getElementById('airportsWrap');
+            const msg = document.getElementById('apMsg');
+
+            try {
+                const items = await apiAirport('/airports', 'GET');
+                if (!items.length) {
+                    box.innerHTML = `<p class="hint">Ni vnosov. Dodaj prvo letališče.</p>`;
+                } else {
+                    let html = `
+          <table>
+            <thead>
+              <tr>
+                <th style="width:60px">ID</th>
+                <th>Ime</th>
+                <th>Lokacija</th>
+                <th class="right">Akcije</th>
+              </tr>
+            </thead>
+            <tbody>
+        `;
+                    for (const a of items) {
+                        html += `
+    <tr data-id="${a.id}">
+      <td>#${a.id}</td>
+      <td class="col-name">${a.name}</td>
+      <td class="col-location">${a.location}</td>
+<td class="right">
+  <div class="actions" style="justify-content:flex-end">
+    <button class="btn" data-action="edit" data-id="${a.id}">Uredi</button>
+    <button class="btn btn--danger" data-action="delete" data-id="${a.id}">Izbriši</button>
+  </div>
+</td>
+    </tr>
+  `;
+                    }
+                    html += `</tbody></table>`;
+                    box.innerHTML = html;
+
+                    // delegacija clickov
+                    box.addEventListener('click', async (e) => {
+                        const btn = e.target.closest('button[data-action]');
+                        if (!btn) return;
+                        const id = btn.dataset.id;
+
+                        if (btn.dataset.action === 'delete') {
+                            if (!confirm(`Res izbrišem letališče #${id}?`)) return;
+                            try {
+                                await apiAirport(`/airports/${id}`, 'DELETE');
+                                renderAirports();
+                            } catch (err) {
+                                alert('Brisanje ni uspelo: ' + err.message);
+                            }
+                        }
+
+                        if (btn.dataset.action === 'edit') {
+                            openAirportModal(id);
+                        }
+                    });
+                }
+            } catch (err) {
+                box.innerHTML = `<p style="color:#ff9b9b">Napaka: ${err.message}</p>`;
+            }
+
+            document.getElementById('btnAddAirport').onclick = async () => {
+                const name = document.getElementById('apName').value.trim();
+                const location = document.getElementById('apLoc').value.trim();
+                if (!name || !location) {
+                    msg.textContent = 'Vnesi ime in lokacijo.';
+                    return;
+                }
+                msg.textContent = 'Dodajam…';
+                try {
+                    await apiAirport('/airports', 'POST', { name, location });
+                    msg.textContent = 'Uspešno dodano.';
+                    // reset in osveži
+                    document.getElementById('apName').value = '';
+                    document.getElementById('apLoc').value = '';
+                    renderAirports();
+                } catch (err) {
+                    msg.textContent = 'Napaka: ' + err.message + ' (potreben veljaven JWT?)';
+                }
+            };
+        }
+
+        // Pomagalnik: preberi vsa letališča (za dropdown + mapiranje imen)
+        async function fetchAirportsMap() {
+            const airports = await apiAirport('/airports', 'GET');
+            const byId = new Map();
+            for (const a of airports) byId.set(a.id, a);
+            return { list: airports, byId };
+        }
+
+        async function renderPlanes() {
+            // Najprej rabimo letališča (za prikaz imena in za izbirnike)
+            const { list: airports, byId: airportsById } = await fetchAirportsMap();
+
+            // UI
+            view.innerHTML = `
+    <div class="card">
+      <h2 style="margin-top:0">Letala</h2>
+      <div id="planesWrap" class="grid"></div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-top:0">Dodaj novo letalo</h3>
+      <div class="form-row">
+        <input id="plModel" class="input" placeholder="Model (npr. Cessna 172)" />
+        <input id="plCapacity" class="input" type="number" min="1" placeholder="Kapaciteta (npr. 4)" />
+        <select id="plAirport" class="input"></select>
+        <button class="btn btn--primary" id="btnAddPlane">Dodaj</button>
+      </div>
+      <div id="plMsg" class="hint" style="margin-top:6px"></div>
+    </div>
+  `;
+
+            // Napolni <select> za dodajanje
+            const selAdd = document.getElementById('plAirport');
+            selAdd.innerHTML = airports.map(a => `<option value="${a.id}">${a.name} (${a.location})</option>`).join('');
+
+            const box = document.getElementById('planesWrap');
+            const msg = document.getElementById('plMsg');
+
+            // Naloži seznam letal
+            try {
+                const planes = await apiAirport('/planes', 'GET');
+                if (!planes.length) {
+                    box.innerHTML = `<p class="hint">Ni vnosov. Dodaj prvo letalo.</p>`;
+                } else {
+                    let html = `
+        <table>
+          <thead>
+            <tr>
+              <th style="width:60px">ID</th>
+              <th>Model</th>
+              <th>Kapaciteta</th>
+              <th>Letališče</th>
+              <th class="right">Akcije</th>
+            </tr>
+          </thead>
+          <tbody>
+      `;
+                    for (const p of planes) {
+                        const ap = airportsById.get(p.airport_id);
+                        const apLabel = ap ? `${ap.name} (${ap.location})` : `#${p.airport_id}`;
+                        html += `
+          <tr data-id="${p.id}">
+            <td>#${p.id}</td>
+            <td class="col-model">${p.model}</td>
+            <td class="col-capacity">${p.capacity}</td>
+            <td class="col-airport" data-airport-id="${p.airport_id}">${apLabel}</td>
+            <td class="right">
+              <div class="actions" style="justify-content:flex-end">
+                <button class="btn" data-action="edit" data-id="${p.id}">Uredi</button>
+                <button class="btn btn--danger" data-action="delete" data-id="${p.id}">Izbriši</button>
+              </div>
+            </td>
+          </tr>
+        `;
+                    }
+                    html += `</tbody></table>`;
+                    box.innerHTML = html;
+
+                    // Delegacija klikov za edit/delete
+                    box.addEventListener('click', (e) => {
+                        const btn = e.target.closest('[data-action]');
+                        if (!btn) return;
+                        const id = btn.dataset.id;
+
+                        if (btn.dataset.action === 'delete') {
+                            onDeletePlane(id);
+                        }
+                        if (btn.dataset.action === 'edit') {
+                            openPlaneModal(id, airports);
+                        }
+                    });
+                }
+            } catch (err) {
+                box.innerHTML = `<p style="color:#ff9b9b">Napaka: ${err.message}</p>`;
+            }
+
+            // Dodaj novo letalo
+            document.getElementById('btnAddPlane').onclick = async () => {
+                const model = document.getElementById('plModel').value.trim();
+                const capacity = Number(document.getElementById('plCapacity').value);
+                const airport_id = Number(document.getElementById('plAirport').value);
+
+                if (!model || !capacity || !airport_id) {
+                    msg.textContent = 'Vnesi model, kapaciteto in izberi letališče.';
+                    return;
+                }
+                msg.textContent = 'Dodajam…';
+                try {
+                    await apiAirport('/planes', 'POST', { model, capacity, airport_id });
+                    msg.textContent = 'Uspešno dodano.';
+                    document.getElementById('plModel').value = '';
+                    document.getElementById('plCapacity').value = '';
+                    renderPlanes(); // osveži
+                } catch (err) {
+                    msg.textContent = 'Napaka: ' + err.message + ' (potreben veljaven JWT?)';
+                }
+            };
+        }
+
+        // Delete handler
+        async function onDeletePlane(id) {
+            if (!confirm(`Res izbrišem letalo #${id}?`)) return;
+            try {
+                await apiAirport(`/planes/${id}`, 'DELETE');
+                const row = document.querySelector(`#planesWrap tr[data-id="${id}"]`);
+                if (row) row.remove();
+                const hasRows = document.querySelector('#planesWrap tbody tr');
+                if (!hasRows) {
+                    document.getElementById('planesWrap').innerHTML = `<p class="hint">Ni vnosov.</p>`;
+                }
+            } catch (err) {
+                alert('Brisanje ni uspelo: ' + err.message);
+            }
+        }
+
+        // Edit modal
+        function openPlaneModal(id, airports) {
+            const row = document.querySelector(`#planesWrap tr[data-id="${id}"]`);
+            const currModel = row?.querySelector('.col-model')?.textContent?.trim() || '';
+            const currCapacity = Number(row?.querySelector('.col-capacity')?.textContent?.trim() || 1);
+            const currAirportId = Number(row?.querySelector('.col-airport')?.dataset.airportId);
+
+            const modal = document.getElementById('planeModal');
+            const inModel = document.getElementById('editPlaneModel');
+            const inCap = document.getElementById('editPlaneCapacity');
+            const inApSel = document.getElementById('editPlaneAirport');
+
+            inModel.value = currModel;
+            inCap.value = currCapacity;
+
+            // Napolni select z letališči
+            inApSel.innerHTML = airports
+                .map(a => `<option value="${a.id}" ${a.id === currAirportId ? 'selected' : ''}>${a.name} (${a.location})</option>`)
+                .join('');
+
+            modal.classList.add('show');
+
+            document.getElementById('btnCancelPlaneEdit').onclick = closePlaneModal;
+            document.getElementById('btnSavePlaneEdit').onclick = async () => {
+                try {
+                    const model = inModel.value.trim();
+                    const capacity = Number(inCap.value);
+                    const airport_id = Number(inApSel.value);
+                    if (!model || !capacity || !airport_id) return alert('Vnesi vse podatke.');
+                    await apiAirport(`/planes/${id}`, 'PUT', { model, capacity, airport_id });
+                    closePlaneModal();
+                    renderPlanes();
+                } catch (err) {
+                    alert('Shranjevanje ni uspelo: ' + err.message);
+                }
+            };
+        }
+
+        function closePlaneModal() {
+            document.getElementById('planeModal').classList.remove('show');
+        }
+
+
+        function openAirportModal(id) {
+            // preberi trenutne vrednosti iz vrstice (da ne kličemo še enkrat API)
+            const row = document.querySelector(`#airportsWrap tr[data-id="${id}"]`);
+            const currName = row?.querySelector('.col-name')?.textContent?.trim() || '';
+            const currLoc = row?.querySelector('.col-location')?.textContent?.trim() || '';
+
+            const modal = document.getElementById('airportModal');
+            const inName = document.getElementById('editAirportName');
+            const inLoc = document.getElementById('editAirportLoc');
+
+            inName.value = currName;
+            inLoc.value = currLoc;
+
+            // show
+            modal.classList.add('show');
+
+            // bind gumbi (vsakič prepišemo handlerje, da ciljajo pravi ID)
+            document.getElementById('btnCancelEdit').onclick = () => closeAirportModal();
+            document.getElementById('btnSaveEdit').onclick = async () => {
+                try {
+                    const name = inName.value.trim();
+                    const location = inLoc.value.trim();
+                    if (!name || !location) return alert('Vnesi ime in lokacijo.');
+                    await apiAirport(`/airports/${id}`, 'PUT', { name, location });
+                    closeAirportModal();
+                    // osveži tabelo
+                    renderAirports();
+                } catch (err) {
+                    alert('Shranjevanje ni uspelo: ' + err.message);
+                }
+            };
+        }
+
+        function closeAirportModal() {
+            document.getElementById('airportModal').classList.remove('show');
+        }
+
+        // === FLIGHTS SERVICE ===
+        const API_FLIGHTS = "http://localhost:4001";
+
+        async function apiFlights(path, method = 'GET', body) {
+            const headers = { 'Content-Type': 'application/json' };
+            const token = localStorage.getItem('token');
+            if (token) headers['Authorization'] = `Bearer ${token}`;
+
+            const res = await fetch(`${API_FLIGHTS}${path}`, {
+                method, headers,
+                body: body ? JSON.stringify(body) : undefined
+            });
+
+            if (!res.ok) {
+                let msg = 'Request failed';
+                try { const d = await res.json(); msg = d.message || d.detail || d.error || JSON.stringify(d); } catch { }
+                throw new Error(msg);
+            }
+            if (res.status === 204) return null;
+            return res.json();
+        }
+
+        // majhni pomagalniki
+        function fmtDate(dStr) {
+            try { return new Date(dStr).toLocaleDateString(); } catch { return dStr; }
+        }
+        function fmtTime(t) { return t || ''; }
+
+        // RENDER: Dnevnik poletov
+        async function renderFlights() {
+            // UI
+            view.innerHTML = `
+    <div class="card">
+      <h2 style="margin-top:0">Dnevnik poletov</h2>
+
+      <!-- Filtri -->
+      <div class="form-row">
+        <input id="fltFilterDate" class="input" type="date" />
+        <select id="fltFilterStatus" class="input">
+          <option value="">Vsi statusi</option>
+          <option value="scheduled">scheduled</option>
+          <option value="in-progress">in-progress</option>
+          <option value="completed">completed</option>
+          <option value="cancelled">cancelled</option>
+        </select>
+        <button id="btnReloadFlights" class="btn">Osveži</button>
+      </div>
+
+      <div id="flightsWrap" class="grid" style="margin-top:12px"></div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-top:0">Dodaj polet</h3>
+      <div class="form-row">
+        <input id="fDate" class="input" type="date" />
+        <input id="fTakeoff" class="input" type="time" placeholder="Vzlet ob" />
+        <input id="fLanding" class="input" type="time" placeholder="Pristanek ob" />
+        <input id="fAirplane" class="input" placeholder="Letalo (npr. C172)" />
+        <input id="fPassengers" class="input" type="number" min="0" placeholder="Potniki" />
+        <input id="fAirport" class="input" placeholder="Letališče (npr. LJLJ)" />
+        <input id="fPurpose" class="input" placeholder="Namen (trening, prevoz…)" />
+        <button id="btnAddFlight" class="btn btn--primary">Dodaj</button>
+      </div>
+      <div id="fMsg" class="hint" style="margin-top:6px"></div>
+    </div>
+  `;
+
+            const box = document.getElementById('flightsWrap');
+            const msg = document.getElementById('fMsg');
+
+            async function loadList() {
+                const date = document.getElementById('fltFilterDate').value;
+                const status = document.getElementById('fltFilterStatus').value;
+                const qs = new URLSearchParams();
+                if (date) qs.set('date', date);
+                if (status) qs.set('status', status);
+
+                try {
+                    const flights = await apiFlights(`/api/flights?${qs.toString()}`, 'GET');
+                    if (!flights.length) {
+                        box.innerHTML = `<p class="hint">Ni zapisov. Dodaj prvi polet.</p>`;
+                        return;
+                    }
+                    let html = `
+        <table>
+          <thead>
+            <tr>
+              <th style="width:60px">ID</th>
+              <th>Datum</th>
+              <th>Vzlet</th>
+              <th>Pristanek</th>
+              <th>Letalo</th>
+              <th>Potniki</th>
+              <th>Letališče</th>
+              <th>Namen</th>
+              <th>Status</th>
+              <th class="right">Akcije</th>
+            </tr>
+          </thead>
+          <tbody>
+      `;
+                    for (const f of flights) {
+                        html += `
+          <tr data-id="${f._id}">
+            <td>#${f._id.slice(-6)}</td>
+            <td class="col-date">${fmtDate(f.date)}</td>
+            <td class="col-tk">${fmtTime(f.takeoffTime)}</td>
+            <td class="col-ln">${fmtTime(f.landingTime)}</td>
+            <td class="col-plane">${f.airplane}</td>
+            <td class="col-pass">${f.passengers ?? ''}</td>
+            <td class="col-airport">${f.airport}</td>
+            <td class="col-purpose">${f.purpose}</td>
+            <td class="col-status">${f.status || 'scheduled'}</td>
+            <td class="right">
+              <div class="actions" style="justify-content:flex-end">
+                <button class="btn" data-action="edit" data-id="${f._id}">Uredi</button>
+                <button class="btn" data-action="status" data-id="${f._id}">Status</button>
+                <button class="btn" data-action="reset" data-id="${f._id}">Reset status</button>
+                <button class="btn btn--danger" data-action="delete" data-id="${f._id}">Izbriši</button>
+              </div>
+            </td>
+          </tr>
+        `;
+                    }
+                    html += `</tbody></table>`;
+                    box.innerHTML = html;
+
+                    // najprej počisti morebiten prejšnji handler (če rerenderjaš)
+                    box.replaceWith(box.cloneNode(true)); // quick reset listenerjev
+                    const freshBox = document.getElementById('flightsWrap');
+
+                    freshBox.addEventListener('click', async (e) => {
+                        const btn = e.target.closest('[data-action]');
+                        if (!btn) return;
+                        const id = btn.dataset.id;
+
+                        if (btn.dataset.action === 'delete') onDeleteFlight(id);
+                        if (btn.dataset.action === 'reset') onResetStatus(id);
+                        if (btn.dataset.action === 'edit') openFlightModal(id);
+                        if (btn.dataset.action === 'status') openFlightStatusModal(id);
+                    });
+                } catch (err) {
+                    box.innerHTML = `<p style="color:#ff9b9b">Napaka: ${err.message}</p>`;
+                }
+            }
+
+            // Load initial list + filter reload
+            await loadList();
+            document.getElementById('btnReloadFlights').onclick = loadList;
+
+            // Add flight
+            document.getElementById('btnAddFlight').onclick = async () => {
+                const date = document.getElementById('fDate').value;
+                const takeoffTime = document.getElementById('fTakeoff').value;
+                const landingTime = document.getElementById('fLanding').value;
+                const airplane = document.getElementById('fAirplane').value.trim();
+                const passengers = Number(document.getElementById('fPassengers').value || 0);
+                const airport = document.getElementById('fAirport').value.trim();
+                const purpose = document.getElementById('fPurpose').value.trim();
+
+                if (!date || !takeoffTime || !landingTime || !airplane || !airport || !purpose) {
+                    msg.textContent = 'Izpolni datum, čase, letalo, letališče in namen.';
+                    return;
+                }
+
+                msg.textContent = 'Dodajam…';
+                try {
+                    await apiFlights('/api/flights', 'POST', {
+                        date, takeoffTime, landingTime, airplane, passengers, airport, purpose
+                    });
+                    msg.textContent = 'Uspešno dodano.';
+                    await renderFlights();
+                    // reset & reload
+                    ['fDate', 'fTakeoff', 'fLanding', 'fAirplane', 'fPassengers', 'fAirport', 'fPurpose'].forEach(id => {
+                        const el = document.getElementById(id);
+                        el.value = '';
+                    });
+                    await loadList();
+                } catch (err) {
+                    msg.textContent = 'Napaka: ' + err.message + ' (potreben veljaven JWT?)';
+                }
+            };
+        }
+
+        // DELETE flight
+        async function onDeleteFlight(id) {
+            if (!confirm('Res izbrišem ta polet?')) return;
+            try {
+                await apiFlights(`/api/flights/${id}`, 'DELETE');
+                // odstrani vrstico
+                const row = document.querySelector(`#flightsWrap tr[data-id="${id}"]`);
+                if (row) row.remove();
+                if (!document.querySelector('#flightsWrap tbody tr')) {
+                    document.getElementById('flightsWrap').innerHTML = `<p class="hint">Ni zapisov.</p>`;
+                }
+            } catch (err) {
+                alert('Brisanje ni uspelo: ' + err.message);
+            }
+        }
+
+        // RESET status
+        async function onResetStatus(id) {
+            if (!confirm('Resetirati status na "scheduled"?')) return;
+            try {
+                await apiFlights(`/api/flights/reset-status/${id}`, 'DELETE');
+                // osveži cel seznam, da se pravilno prikaže status
+                await renderFlights();
+            } catch (err) {
+                alert('Reset ni uspel: ' + err.message);
+            }
+        }
+
+        // EDIT modal
+        function openFlightModal(id) {
+            const row = document.querySelector(`#flightsWrap tr[data-id="${id}"]`);
+            const modal = document.getElementById('flightModal');
+
+            // polni
+            document.getElementById('editFDate').value = toISODateForInput(row.querySelector('.col-date').textContent);
+            document.getElementById('editFTk').value = row.querySelector('.col-tk').textContent.trim();
+            document.getElementById('editFLn').value = row.querySelector('.col-ln').textContent.trim();
+            document.getElementById('editFAirplane').value = row.querySelector('.col-plane').textContent.trim();
+            document.getElementById('editFPassengers').value = Number(row.querySelector('.col-pass').textContent.trim() || 0);
+            document.getElementById('editFAirport').value = row.querySelector('.col-airport').textContent.trim();
+            document.getElementById('editFPurpose').value = row.querySelector('.col-purpose').textContent.trim();
+
+            modal.classList.add('show');
+
+            document.getElementById('btnCancelFlightEdit').onclick = closeFlightModal;
+            document.getElementById('btnSaveFlightEdit').onclick = async () => {
+                try {
+                    const body = {
+                        date: document.getElementById('editFDate').value,
+                        takeoffTime: document.getElementById('editFTk').value,
+                        landingTime: document.getElementById('editFLn').value,
+                        airplane: document.getElementById('editFAirplane').value.trim(),
+                        passengers: Number(document.getElementById('editFPassengers').value || 0),
+                        airport: document.getElementById('editFAirport').value.trim(),
+                        purpose: document.getElementById('editFPurpose').value.trim(),
+                    };
+                    await apiFlights(`/api/flights/${id}`, 'PUT', body);
+                    closeFlightModal();
+                    await renderFlights();
+                } catch (err) {
+                    alert('Shranjevanje ni uspelo: ' + err.message);
+                }
+            };
+        }
+
+        function closeFlightModal() {
+            document.getElementById('flightModal').classList.remove('show');
+        }
+
+        function toISODateForInput(locDateString) {
+            // če je že v yyyy-mm-dd, vrni kar je; sicer poskusi pretvoriti
+            if (/^\d{4}-\d{2}-\d{2}$/.test(locDateString.trim())) return locDateString.trim();
+            const d = new Date(locDateString);
+            if (Number.isNaN(d.getTime())) return '';
+            const y = d.getFullYear();
+            const m = String(d.getMonth() + 1).padStart(2, '0');
+            const day = String(d.getDate()).padStart(2, '0');
+            return `${y}-${m}-${day}`;
+        }
+
+        // STATUS modal
+        function openFlightStatusModal(id) {
+            const row = document.querySelector(`#flightsWrap tr[data-id="${id}"]`);
+            const curr = row.querySelector('.col-status').textContent.trim();
+            const modal = document.getElementById('flightStatusModal');
+            const sel = document.getElementById('editFStatus');
+            sel.value = curr || 'scheduled';
+
+            modal.classList.add('show');
+
+            document.getElementById('btnCancelStatusEdit').onclick = closeFlightStatusModal;
+            document.getElementById('btnSaveStatusEdit').onclick = async () => {
+                try {
+                    const status = document.getElementById('editFStatus').value;
+                    await apiFlights(`/api/flights/${id}/status`, 'PUT', { status });
+                    closeFlightStatusModal();
+                    await renderFlights();
+                } catch (err) {
+                    alert('Shranjevanje statusa ni uspelo: ' + err.message);
+                }
+            };
+        }
+
+        function closeFlightStatusModal() {
+            document.getElementById('flightStatusModal').classList.remove('show');
+        }
+
+        // === LICENSE SERVICE ===
+        const API_LICENSES = "http://localhost:4007";
+
+        async function apiLicenses(path, method = 'GET', body) {
+            const headers = { 'Content-Type': 'application/json' };
+            const token = localStorage.getItem('token');
+            if (token) headers['Authorization'] = `Bearer ${token}`;
+
+            const res = await fetch(`${API_LICENSES}/api${path}`, {
+                method,
+                headers,
+                body: body ? JSON.stringify(body) : undefined
+            });
+
+            if (!res.ok) {
+                let msg = 'Request failed';
+                try { const d = await res.json(); msg = d.detail || d.error || JSON.stringify(d); } catch { }
+                throw new Error(msg);
+            }
+            if (res.status === 204) return null;
+            return res.json();
+        }
+
+        function toLocalDate(d) {
+            if (!d) return '';
+            try { return new Date(d).toLocaleDateString(); } catch { return d; }
+        }
+        function toInputDate(d) {
+            if (!d) return '';
+            const dt = new Date(d);
+            if (isNaN(dt.getTime())) return '';
+            const y = dt.getFullYear();
+            const m = String(dt.getMonth() + 1).padStart(2, '0');
+            const day = String(dt.getDate()).padStart(2, '0');
+            return `${y}-${m}-${day}`;
+        }
+
+        async function renderLicenses() {
+            view.innerHTML = `
+    <div class="card">
+      <h2 style="margin-top:0">Licence pilotov</h2>
+      <div id="licensesWrap" class="grid"></div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin-top:0">Dodaj licenco</h3>
+      <div class="form-row">
+        <input id="lcNumber" class="input" placeholder="Številka (npr. SI-12345)" />
+        <input id="lcType" class="input" placeholder="Tip (npr. PPL(A))" />
+        <input id="lcFrom" class="input" type="date" placeholder="Izdana" />
+        <input id="lcUntil" class="input" type="date" placeholder="Veljavna do" />
+        <input id="lcIssuer" class="input" placeholder="Izdal (npr. CAA)" />
+        <button id="btnAddLicense" class="btn btn--primary">Dodaj</button>
+      </div>
+      <div id="lcMsg" class="hint" style="margin-top:6px"></div>
+    </div>
+  `;
+
+            const box = document.getElementById('licensesWrap');
+            const msg = document.getElementById('lcMsg');
+
+            try {
+                // /api/licenses -> vrne licence trenutnega userja (ne-archived)
+                const items = await apiLicenses('/licenses', 'GET');
+                if (!items.length) {
+                    box.innerHTML = `<p class="hint">Ni vnosov. Dodaj prvo licenco.</p>`;
+                } else {
+                    let html = `
+        <table>
+          <thead>
+            <tr>
+              <th style="width:60px">ID</th>
+              <th>Tip</th>
+              <th>Številka</th>
+              <th>Izdana</th>
+              <th>Velja do</th>
+              <th>Izdal</th>
+              <th class="right">Akcije</th>
+            </tr>
+          </thead>
+          <tbody>
+      `;
+                    for (const l of items) {
+                        html += `
+          <tr data-id="${l._id}">
+            <td>#${String(l._id).slice(-6)}</td>
+            <td class="col-type">${l.licenseType || ''}</td>
+            <td class="col-number">${l.number || ''}</td>
+            <td class="col-issued">${toLocalDate(l.issuedAt)}</td>
+            <td class="col-valid">${toLocalDate(l.validUntil)}</td>
+            <td class="col-issuer">${l.issuer || ''}</td>
+            <td class="right">
+              <div class="actions" style="justify-content:flex-end">
+                <button class="btn" data-action="edit" data-id="${l._id}">Uredi</button>
+                <button class="btn" data-action="archive" data-id="${l._id}">Arhiviraj</button>
+                <button class="btn btn--danger" data-action="delete" data-id="${l._id}">Izbriši</button>
+              </div>
+            </td>
+          </tr>
+        `;
+                    }
+                    html += `</tbody></table>`;
+                    box.innerHTML = html;
+
+                    box.addEventListener('click', async (e) => {
+                        const btn = e.target.closest('[data-action]');
+                        if (!btn) return;
+                        const id = btn.dataset.id;
+
+                        if (btn.dataset.action === 'delete') {
+                            if (!confirm(`Res izbrišem licenco?`)) return;
+                            try {
+                                await apiLicenses(`/licenses/${id}`, 'DELETE');
+                                renderLicenses();
+                            } catch (err) {
+                                alert('Brisanje ni uspelo: ' + err.message);
+                            }
+                        }
+
+                        if (btn.dataset.action === 'archive') {
+                            if (!confirm(`Arhiviram licenco?`)) return;
+                            try {
+                                await apiLicenses(`/licenses/archive/${id}`, 'DELETE');
+                                renderLicenses();
+                            } catch (err) {
+                                alert('Arhiviranje ni uspelo: ' + err.message);
+                            }
+                        }
+
+                        if (btn.dataset.action === 'edit') {
+                            openLicenseModal(id);
+                        }
+                    }, { once: true });
+                }
+            } catch (err) {
+                box.innerHTML = `<p style="color:#ff9b9b">Napaka: ${err.message}</p>`;
+            }
+
+            // Create
+            document.getElementById('btnAddLicense').onclick = async () => {
+                const licenseType = document.getElementById('lcType').value.trim();
+                const number = document.getElementById('lcNumber').value.trim();
+                const issuedAt = document.getElementById('lcFrom').value;
+                const validUntil = document.getElementById('lcUntil').value;
+                const issuer = document.getElementById('lcIssuer').value.trim();
+
+                if (!licenseType || !number || !issuedAt || !validUntil) {
+                    msg.textContent = 'Izpolni tip, številko in datume.';
+                    return;
+                }
+
+                msg.textContent = 'Dodajam…';
+                try {
+                    await apiLicenses('/licenses', 'POST', { licenseType, number, issuedAt, validUntil, issuer });
+                    msg.textContent = 'Uspešno dodano.';
+                    renderLicenses();
+                } catch (err) {
+                    msg.textContent = 'Napaka: ' + err.message;
+                }
+            };
+        }
+
+        function openLicenseModal(id) {
+            const row = document.querySelector(`#licensesWrap tr[data-id="${id}"]`);
+            if (!row) return;
+
+            document.getElementById('editLType').value = row.querySelector('.col-type').textContent.trim();
+            document.getElementById('editLNumber').value = row.querySelector('.col-number').textContent.trim();
+            document.getElementById('editLFrom').value = toInputDate(row.querySelector('.col-issued').textContent.trim());
+            document.getElementById('editLUntil').value = toInputDate(row.querySelector('.col-valid').textContent.trim());
+            document.getElementById('editLIssuer').value = row.querySelector('.col-issuer').textContent.trim();
+
+            openModal('licenseModal');
+
+            document.getElementById('btnCancelLicenseEdit').onclick = () => hideModal('licenseModal');
+            document.getElementById('btnSaveLicenseEdit').onclick = async () => {
+                try {
+                    const body = {
+                        licenseType: document.getElementById('editLType').value.trim(),
+                        number: document.getElementById('editLNumber').value.trim(),
+                        issuedAt: document.getElementById('editLFrom').value,
+                        validUntil: document.getElementById('editLUntil').value,
+                        issuer: document.getElementById('editLIssuer').value.trim(),
+                    };
+                    await apiLicenses(`/licenses/${id}`, 'PUT', body);
+                    closeModal('licenseModal');
+                    renderLicenses();
+                } catch (err) {
+                    alert('Shranjevanje ni uspelo: ' + err.message);
+                }
+            };
+        }
+        // === MODAL HELPERS ===
+        function openModal(id) {
+            const modal = document.getElementById(id);
+            if (!modal) return;
+            modal.style.display = "block";
+            // zapri na ESC
+            document.addEventListener('keydown', escHandler);
+        }
+
+        function closeModal(id) {
+            const modal = document.getElementById(id);
+            if (!modal) return;
+            modal.style.display = "none";
+            document.removeEventListener('keydown', escHandler);
+        }
+
+        function escHandler(e) {
+            if (e.key === "Escape") {
+                const modals = document.querySelectorAll(".modal");
+                modals.forEach(m => (m.style.display = "none"));
+            }
+        }
+
+        // zapri, če klikneš izven okna
+        window.addEventListener("click", function (e) {
+            if (e.target.classList.contains("modal")) {
+                e.target.style.display = "none";
+            }
+        });
+
+        async function apiNews(path, method = 'GET', body) {
+            const headers = { 'Content-Type': 'application/json' };
+            const token = localStorage.getItem('token');
+            if (token) headers['Authorization'] = `Bearer ${token}`;
+
+            const res = await fetch(`http://localhost:3000${path}`, {
+                method,
+                headers,
+                body: body ? JSON.stringify(body) : undefined
+            });
+
+            if (!res.ok) {
+                let msg = 'Request failed';
+                try { const d = await res.json(); msg = d.detail || d.error || JSON.stringify(d); } catch { }
+                throw new Error(msg);
+            }
+            if (res.status === 204) return null;
+            return res.json();
+        }
+
+        async function renderNews() {
+            view.innerHTML = `
+    <div class="card">
+      <h2>Dogodki & Novice</h2>
+      <div id="newsWrap" class="grid"></div>
+    </div>
+
+    <div class="card">
+      <h3>Dodaj novico</h3>
+      <div class="form-row">
+        <input id="nTitle" class="input" placeholder="Naslov" />
+        <input id="nDate" class="input" type="date" />
+        <input id="nLocation" class="input" placeholder="Lokacija (npr. Ljubljana)" />
+        <textarea id="nContent" class="input" placeholder="Vsebina"></textarea>
+        <button id="btnAddNews" class="btn btn--primary">Dodaj</button>
+      </div>
+      <div id="newsMsg" class="hint" style="margin-top:6px"></div>
+    </div>
+
+    <div class="card">
+      <h3>Statistika novic</h3>
+      <div style="margin-bottom:8px">
+        <button id="btnLoadEventStats" class="btn">Osveži statistiko</button>
+      </div>
+      <div id="eventStatsBox" class="hint"></div>
+    </div>
+  `;
+
+            const box = document.getElementById('newsWrap');
+            const msg = document.getElementById('newsMsg');
+            const statsBtn = document.getElementById('btnLoadEventStats');
+            const statsBox = document.getElementById('eventStatsBox');
+
+            // naloži in prikaži novice
+            try {
+                const items = await apiNews('/api/news', 'GET');
+                if (!items.length) {
+                    box.innerHTML = `<p class="hint">Ni objav.</p>`;
+                } else {
+                    let html = `
+        <table>
+          <thead>
+            <tr>
+              <th>Datum</th>
+              <th>Naslov</th>
+              <th>Vsebina</th>
+              <th class="right">Akcije</th>
+            </tr>
+          </thead>
+          <tbody>
+      `;
+                    for (const n of items) {
+                        html += `
+          <tr data-id="${n._id}">
+            <td>${new Date(n.date).toLocaleDateString()}</td>
+            <td class="col-title">${n.title}</td>
+            <td class="col-content">${n.content}</td>
+            <td class="right">
+              <div class="actions" style="justify-content:flex-end">
+                <button class="btn" data-action="edit" data-id="${n._id}">Uredi</button>
+                <button class="btn btn--danger" data-action="delete" data-id="${n._id}">Izbriši</button>
+              </div>
+            </td>
+          </tr>`;
+                    }
+                    html += `</tbody></table>`;
+                    box.innerHTML = html;
+
+                    // delegacija gumbov
+                    box.addEventListener('click', async (e) => {
+                        const btn = e.target.closest('[data-action]');
+                        if (!btn) return;
+                        const id = btn.dataset.id;
+
+                        if (btn.dataset.action === 'delete') {
+                            if (!confirm(`Res izbrišem novico?`)) return;
+                            try {
+                                await apiNews(`/api/news/${id}`, 'DELETE');
+                                renderNews();
+                            } catch (err) {
+                                alert('Brisanje ni uspelo: ' + err.message);
+                            }
+                        }
+
+                        if (btn.dataset.action === 'edit') {
+                            openNewsModal(id);
+                        }
+                    });
+                }
+            } catch (err) {
+                box.innerHTML = `<p style="color:#ff9b9b">Napaka: ${err.message}</p>`;
+            }
+
+            // Dodaj novico + samodejni stats ingest + auto refresh statistike
+            document.getElementById('btnAddNews').onclick = async () => {
+                const title = document.getElementById('nTitle').value.trim();
+                const date = document.getElementById('nDate').value;
+                const content = document.getElementById('nContent').value.trim();
+                const location = document.getElementById('nLocation')?.value.trim() || "Neznano";
+
+                if (!title || !date || !content) {
+                    msg.textContent = 'Izpolni vsa polja.';
+                    return;
+                }
+
+                msg.textContent = 'Dodajam…';
+                try {
+                    await apiNews('/api/news', 'POST', { title, date, content });
+                    // best-effort ingest
+                    postNewsStat({ title, date, location });
+                    msg.textContent = 'Uspešno dodano.';
+
+                    // osveži UI in statistiko
+                    renderNews();
+                    // če se renderNews prehitro rerendra, malo odloži refresh summary
+                    setTimeout(() => loadNewsStatsInto(statsBox).catch(() => { }), 400);
+                } catch (err) {
+                    msg.textContent = 'Napaka: ' + err.message;
+                }
+            };
+
+            // ročni refresh statistike
+            statsBtn.onclick = () => loadNewsStatsInto(statsBox).catch(e => {
+                statsBox.textContent = 'Napaka: ' + e.message;
+            });
+
+            // prikaži statistiko ob odprtju zavihka
+            loadNewsStatsInto(statsBox).catch(() => { });
+        }
+
+
+
+        function openNewsModal(id) {
+            const row = document.querySelector(`#newsWrap tr[data-id="${id}"]`);
+            if (!row) return;
+
+            document.getElementById('editNTitle').value = row.querySelector('.col-title').textContent.trim();
+            document.getElementById('editNContent').value = row.querySelector('.col-content').textContent.trim();
+
+            openModal('newsModal');
+
+            document.getElementById('btnCancelNewsEdit').onclick = () => closeModal('newsModal');
+            document.getElementById('btnSaveNewsEdit').onclick = async () => {
+                try {
+                    const body = {
+                        title: document.getElementById('editNTitle').value.trim(),
+                        content: document.getElementById('editNContent').value.trim(),
+                    };
+                    await apiNews(`/api/news/${id}`, 'PUT', body);
+                    closeModal('newsModal');
+                    renderNews();
+                } catch (err) {
+                    alert('Shranjevanje ni uspelo: ' + err.message);
+                }
+            };
+        }
+
+        const API_STATS = "https://stats-service-bgxa.onrender.com";
+
+        async function apiStats(path) {
+            const res = await fetch(`${API_STATS}${path}`);
+            if (!res.ok) throw new Error('Stats fetch failed');
+            return res.json();
+        }
+
+        async function renderStats() {
+            const view = document.getElementById('view');
+            view.innerHTML = `
+    <div class="card">
+      <h2 style="margin-top:0">Statistika</h2>
+      <div id="statsWrap"></div>
+    </div>
+  `;
+
+            const box = document.getElementById('statsWrap');
+            box.innerHTML = 'Nalagam…';
+            try {
+                const rows = await apiStats('/stats');
+                if (!rows.length) { box.innerHTML = '<p class="hint">Ni dogodkov.</p>'; return; }
+
+                let html = `
+      <table>
+        <thead><tr><th>Tip dogodka</th><th>Število</th></tr></thead>
+        <tbody>
+    `;
+                for (const r of rows) {
+                    html += `<tr><td>${r.type}</td><td>${r.count}</td></tr>`;
+                }
+                html += `</tbody></table>`;
+                box.innerHTML = html;
+            } catch (e) {
+                box.innerHTML = `<p style="color:#ff9b9b">Napaka: ${e.message}</p>`;
+            }
+        }
+
+        const API_GQL = "http://localhost:8090/graphql";
+
+        async function gql(query, variables = {}) {
+            const token = localStorage.getItem('token');
+            const res = await fetch(API_GQL, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    ...(token ? { 'Authorization': `Bearer ${token}` } : {})
+                },
+                body: JSON.stringify({ query, variables })
+            });
+            const data = await res.json();
+            if (data.errors) throw new Error(data.errors.map(e => e.message).join('; '));
+            return data.data;
+        }
+
+        async function renderGraphQL() {
+            // UI skeleton
+            view.innerHTML = `
+    <div class="card">
+      <h2 style="margin-top:0">GraphQL – primer poizvedb</h2>
+      <div id="gqlMsg" class="hint" style="margin-bottom:10px"></div>
+      <div class="grid cols-2">
+        <div>
+          <h3>Letališča (z letali)</h3>
+          <div id="gqlAirports"></div>
+        </div>
+        <div>
+          <h3>Moji poleti (graf po statusu)</h3>
+          <canvas id="gqlFlightsChart" width="520" height="280" style="background:#0b1020;border:1px solid #2c3550;border-radius:8px"></canvas>
+          <div id="gqlFlightsTable" style="margin-top:10px"></div>
+        </div>
+      </div>
+    </div>
+  `;
+
+            const msg = document.getElementById('gqlMsg');
+            const boxAirports = document.getElementById('gqlAirports');
+            const boxFlights = document.getElementById('gqlFlightsTable');
+
+            try {
+                // 1) Airports + planes (RELACIJE)
+                const qAirports = `
+      query {
+        airports {
+          id
+          name
+          location
+          planes { id model capacity }
+        }
+      }
+    `;
+                const { airports } = await gql(qAirports);
+
+                boxAirports.innerHTML = `
+      <table>
+        <thead><tr><th>ID</th><th>Ime</th><th>Lokacija</th><th># Letal</th></tr></thead>
+        <tbody>
+          ${airports.map(a =>
+                    `<tr>
+               <td>#${a.id}</td>
+               <td>${a.name}</td>
+               <td>${a.location}</td>
+               <td>${a.planes?.length || 0}</td>
+             </tr>`
+                ).join('')}
+        </tbody>
+      </table>
+    `;
+
+                // 2) MyFlights (z datumskim skalarjem in referenco na User v shemi)
+                const qFlights = `
+      query($status: String) {
+        myFlights(status: $status) {
+          id
+          date
+          airplane
+          airport
+          status
+        }
+      }
+    `;
+                const { myFlights } = await gql(qFlights, { status: "" });
+
+                // tabela (da se vidi data)
+                if (!myFlights.length) {
+                    boxFlights.innerHTML = `<p class="hint">Nimaš še poletov.</p>`;
+                } else {
+                    boxFlights.innerHTML = `
+        <table>
+          <thead><tr>
+            <th>ID</th><th>Datum</th><th>Letalo</th><th>Letališče</th><th>Status</th>
+          </tr></thead>
+          <tbody>
+            ${myFlights.map(f => `
+              <tr>
+                <td>#${String(f.id).slice(-6)}</td>
+                <td>${new Date(f.date).toLocaleDateString()}</td>
+                <td>${f.airplane}</td>
+                <td>${f.airport}</td>
+                <td>${f.status}</td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `;
+                }
+
+                // graf: po statusu
+                const counts = myFlights.reduce((acc, f) => {
+                    acc[f.status || 'scheduled'] = (acc[f.status || 'scheduled'] || 0) + 1;
+                    return acc;
+                }, {});
+                drawBarChart(document.getElementById('gqlFlightsChart'), counts);
+
+                msg.textContent = 'GraphQL poizvedbe uspešne. (Uporabljen JWT v Authorization headerju)';
+            } catch (e) {
+                msg.textContent = 'Napaka: ' + e.message;
+            }
+        }
+
+        // zelo preprost bar chart brez knjižnic
+        function drawBarChart(canvas, dict) {
+            const ctx = canvas.getContext('2d');
+            const labels = Object.keys(dict);
+            const vals = labels.map(k => dict[k]);
+            const max = Math.max(1, ...vals);
+            const pad = 30;
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // osi
+            ctx.strokeStyle = '#2c3550';
+            ctx.beginPath();
+            ctx.moveTo(pad, pad);
+            ctx.lineTo(pad, canvas.height - pad);
+            ctx.lineTo(canvas.width - pad, canvas.height - pad);
+            ctx.stroke();
+
+            // stolpci
+            const w = (canvas.width - 2 * pad) / labels.length;
+            labels.forEach((lab, i) => {
+                const h = ((canvas.height - 2 * pad) * (vals[i] / max)) | 0;
+                const x = pad + i * w + 8;
+                const y = canvas.height - pad - h;
+                // bar
+                ctx.fillStyle = '#3551ff';
+                ctx.fillRect(x, y, w - 16, h);
+                // label
+                ctx.fillStyle = '#eaf0ff';
+                ctx.textAlign = 'center';
+                ctx.font = '12px sans-serif';
+                ctx.fillText(lab, x + (w - 16) / 2, canvas.height - pad + 14);
+                ctx.fillText(String(vals[i]), x + (w - 16) / 2, y - 6);
+            });
+        }
+
+    </script>
+
+    <!-- Modal za urejanje letališča -->
+    <div id="airportModal" class="modal">
+        <div class="modal-content card" style="max-width:420px; margin:auto">
+            <h3 style="margin-top:0">Uredi letališče</h3>
+            <div class="form-row" style="margin-top:8px">
+                <input id="editAirportName" class="input" placeholder="Ime (npr. Brnik)" />
+                <input id="editAirportLoc" class="input" placeholder="Lokacija (npr. Ljubljana)" />
+            </div>
+            <div class="actions" style="justify-content:flex-end; margin-top:12px">
+                <button id="btnCancelEdit" class="btn">Prekliči</button>
+                <button id="btnSaveEdit" class="btn btn--primary">Shrani</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal za urejanje letala -->
+    <div id="planeModal" class="modal">
+        <div class="modal-content card" style="max-width:520px; margin:auto">
+            <h3 style="margin-top:0">Uredi letalo</h3>
+            <div class="form-row" style="margin-top:8px">
+                <input id="editPlaneModel" class="input" placeholder="Model (npr. C172)" />
+                <input id="editPlaneCapacity" class="input" type="number" min="1" placeholder="Kapaciteta" />
+                <select id="editPlaneAirport" class="input"></select>
+            </div>
+            <div class="actions" style="justify-content:flex-end; margin-top:12px">
+                <button id="btnCancelPlaneEdit" class="btn">Prekliči</button>
+                <button id="btnSavePlaneEdit" class="btn btn--primary">Shrani</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Uredi polet -->
+    <div id="flightModal" class="modal">
+        <div class="modal-content card" style="max-width:720px; margin:auto">
+            <h3 style="margin-top:0">Uredi polet</h3>
+            <div class="form-row" style="margin-top:8px">
+                <input id="editFDate" class="input" type="date" />
+                <input id="editFTk" class="input" type="time" placeholder="Vzlet" />
+                <input id="editFLn" class="input" type="time" placeholder="Pristanek" />
+                <input id="editFAirplane" class="input" placeholder="Letalo" />
+                <input id="editFPassengers" class="input" type="number" min="0" placeholder="Potniki" />
+                <input id="editFAirport" class="input" placeholder="Letališče" />
+                <input id="editFPurpose" class="input" placeholder="Namen" />
+            </div>
+            <div class="actions" style="justify-content:flex-end; margin-top:12px">
+                <button id="btnCancelFlightEdit" class="btn">Prekliči</button>
+                <button id="btnSaveFlightEdit" class="btn btn--primary">Shrani</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Modal: Uredi status poleta -->
+    <div id="flightStatusModal" class="modal" style="display:none">
+        <div class="modal-content card" style="max-width:420px; margin:auto">
+            <h3 style="margin-top:0">Spremeni status</h3>
+            <div class="form-row" style="margin-top:8px">
+                <select id="editFStatus" class="input">
+                    <option value="scheduled">scheduled</option>
+                    <option value="in-progress">in-progress</option>
+                    <option value="completed">completed</option>
+                    <option value="cancelled">cancelled</option>
+                </select>
+            </div>
+            <div class="actions" style="justify-content:flex-end; margin-top:12px">
+                <button id="btnCancelStatusEdit" class="btn">Prekliči</button>
+                <button id="btnSaveStatusEdit" class="btn btn--primary">Shrani</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="licenseModal" class="modal" style="display:none">
+        <div class="modal-content card" style="max-width:520px; margin:auto">
+            <h3 style="margin-top:0">Uredi licenco</h3>
+            <div class="form-row" style="margin-top:8px">
+                <input id="editLType" class="input" placeholder="Tip (npr. PPL(A))" />
+                <input id="editLNumber" class="input" placeholder="Številka" />
+                <input id="editLFrom" class="input" type="date" />
+                <input id="editLUntil" class="input" type="date" />
+                <input id="editLIssuer" class="input" placeholder="Izdal" />
+            </div>
+            <div class="actions" style="justify-content:flex-end; margin-top:12px">
+                <button id="btnCancelLicenseEdit" class="btn">Prekliči</button>
+                <button id="btnSaveLicenseEdit" class="btn btn--primary">Shrani</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="newsModal" class="modal">
+        <div class="modal-content">
+            <h3>Uredi novico</h3>
+            <input id="editNTitle" class="input" placeholder="Naslov" />
+            <textarea id="editNContent" class="input" placeholder="Vsebina"></textarea>
+            <div class="actions">
+                <button id="btnCancelNewsEdit" class="btn">Prekliči</button>
+                <button id="btnSaveNewsEdit" class="btn btn--primary">Shrani</button>
+            </div>
+        </div>
+    </div>
+
+
+</body>
+
+</html>

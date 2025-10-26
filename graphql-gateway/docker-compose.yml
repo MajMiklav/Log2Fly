@@ -1,0 +1,19 @@
+  graphql-gateway:
+    build:
+      context: ./graphql-gateway
+    container_name: graphql-gateway
+    environment:
+      USER_URL: http://user-service:5000
+      AIRPORT_URL: http://airport-service:8000
+      FLIGHTS_URL: http://flights-service:4001
+      PORT: 8090
+    ports:
+      - "8090:8090"
+    depends_on:
+      user-service:
+        condition: service_healthy
+      airport-service:
+        condition: service_started
+      flights-service:
+        condition: service_started
+    restart: unless-stopped

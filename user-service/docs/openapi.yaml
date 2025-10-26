@@ -1,0 +1,307 @@
+openapi: 3.0.3
+info:
+  title: User Service API
+  version: 1.0.0
+  description: |
+    Avtentikacija (JWT) in osnovno upravljanje uporabnikov.
+    Za zaščitene rute uporabi Authorization header: `Bearer <token>`.
+servers:
+  - url: http://localhost:5000
+tags:
+  - name: Health
+  - name: Auth
+  - name: Users
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+          example: Invalid token
+    User:
+      type: object
+      properties:
+        id:       { type: integer, example: 1 }
+        email:    { type: string,  example: "test@example.com" }
+        name:     { type: string,  example: "Testni Uporabnik" }
+        is_admin: { type: boolean, example: false }
+    RegisterRequest:
+      type: object
+      required: [email, password, name]
+      properties:
+        email:    { type: string, example: "test@example.com" }
+        password: { type: string, example: "StrongPass123" }
+        name:     { type: string, example: "Test User" }
+    RegisterResponse:
+      type: object
+      properties:
+        id: { type: integer, example: 7 }
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:    { type: string, example: "test@example.com" }
+        password: { type: string, example: "StrongPass123" }
+    LoginResponse:
+      type: object
+      properties:
+        token: { type: string, example: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..." }
+    UpdateNameRequest:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, example: "Novo Ime" }
+    UpdatePasswordRequest:
+      type: object
+      required: [password]
+      properties:
+        password: { type: string, example: "NovoGeslo123" }
+    OkResponse:
+      type: object
+      properties:
+        success: { type: boolean, example: true }
+
+paths:
+  /:
+    get:
+      summary: Health check
+      tags: [Health]
+      responses:
+        '200':
+          description: OK
+          content:
+            text/plain:
+              schema: { type: string }
+              example: User service is running!
+
+  /auth/register:
+    post:
+      summary: Registracija uporabnika
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterRequest' }
+            example: { email: "nova@domena.si", password: "ZeloMočno123", name: "Novi Uporabnik" }
+      responses:
+        '201':
+          description: Ustvarjen uporabnik
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RegisterResponse' }
+              example: { id: 8 }
+        '400':
+          description: Email že obstaja
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: "Email already in use" }
+        '500':
+          description: Napaka strežnika
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /auth/login:
+    post:
+      summary: Prijava (JWT)
+      tags: [Auth]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+            example: { email: "test@example.com", password: "StrongPass123" }
+      responses:
+        '200':
+          description: Uspešna prijava
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LoginResponse' }
+              example: { token: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9..." }
+        '401':
+          description: Napačni podatki
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: "Invalid credentials" }
+        '500':
+          description: Napaka strežnika
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /me:
+    get:
+      summary: Trenutni uporabnik (profil)
+      tags: [Users]
+      security: [ { bearerAuth: [] } ]
+      responses:
+        '200':
+          description: Podatki o uporabniku
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '401':
+          description: Manjkajoč ali neveljaven token
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: "Invalid token" }
+        '500':
+          description: Napaka strežnika
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /users:
+    get:
+      summary: Seznam vseh uporabnikov
+      tags: [Users]
+      security: [ { bearerAuth: [] } ]
+      responses:
+        '200':
+          description: Seznam uporabnikov
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/User' }
+        '401':
+          description: Neveljaven token
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '500':
+          description: Napaka strežnika
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /me:
+    put:
+      summary: Posodobitev profila (ime)
+      tags: [Users]
+      security: [ { bearerAuth: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdateNameRequest' }
+            example: { name: "Novi Prikazni Ime" }
+      responses:
+        '200':
+          description: Posodobljeno
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OkResponse' }
+              example: { success: true }
+        '400':
+          description: Slab vnos
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: "Missing field 'name'" }
+        '401':
+          description: Neavtorizirano
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: "Invalid token" }
+
+  /me/password:
+    put:
+      summary: Spremeni geslo
+      tags: [Users]
+      security: [ { bearerAuth: [] } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/UpdatePasswordRequest' }
+            example: { password: "NovoGeslo123" }
+      responses:
+        '200':
+          description: Posodobljeno
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OkResponse' }
+              example: { success: true }
+        '400':
+          description: Slab vnos
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: "Missing field 'password'" }
+        '401':
+          description: Neavtorizirano
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: "Invalid token" }
+
+  /me:
+    delete:
+      summary: Izbriši svoj račun
+      tags: [Users]
+      security: [ { bearerAuth: [] } ]
+      responses:
+        '200':
+          description: Izbrisano
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OkResponse' }
+              example: { success: true }
+        '401':
+          description: Neavtorizirano
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: "Invalid token" }
+        '500':
+          description: Napaka strežnika
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /users/{id}:
+    delete:
+      summary: Izbriši uporabnika po ID
+      tags: [Users]
+      security: [ { bearerAuth: [] } ]
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema: { type: integer, example: 2 }
+      responses:
+        '200':
+          description: Izbrisano
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OkResponse' }
+              example: { success: true }
+        '401':
+          description: Neavtorizirano
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: "Invalid token" }
+        '404':
+          description: Uporabnik ne obstaja
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: "User not found" }
+        '500':
+          description: Napaka strežnika
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }

@@ -1,0 +1,28 @@
+version: '3.8'
+
+services:
+  user-service:
+    build: .
+    container_name: user-service
+    ports:
+      - "5000:5000"
+    depends_on:
+      - user-db
+    env_file:
+      - .env
+
+  user-db:
+    image: postgres:15-alpine
+    container_name: user-db
+    restart: always
+    environment:
+      POSTGRES_USER: log2fly
+      POSTGRES_PASSWORD: secret
+      POSTGRES_DB: log2fly
+    ports:
+      - "5433:5432"
+    volumes:
+      - user-db-data:/var/lib/postgresql/data
+
+volumes:
+  user-db-data:

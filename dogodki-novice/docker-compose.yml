@@ -1,0 +1,37 @@
+version: "3.8"
+
+services:
+  dogodki-novice:
+    build:
+      context: .
+    container_name: dogodki-novice
+    env_file: .env
+    environment:
+      MONGO_URI: ${MONGO_URI}
+      PORT: ${PORT}
+      USER_SERVICE_URL: ${USER_SERVICE_URL:-http://user-service:5000} # povezava na user-service
+    ports:
+      - "3000:3000"
+    depends_on:
+      mongo:
+        condition: service_healthy
+      user-service:   # dodamo, da se user-service prej zažene
+        condition: service_started
+    restart: unless-stopped
+
+  mongo:
+    image: mongo:6
+    container_name: mongo-dogodki
+    restart: unless-stopped
+    volumes:
+      - mongo-dogodki-data:/data/db
+    ports:
+      - "27018:27017"
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.runCommand({ ping: 1 }).ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  mongo-dogodki-data:
